@@ -113,4 +113,4 @@ jobs:
         env:
           APP_DOMAIN: ${{ vars.APP_DOMAIN }}
           ACM_CERT_ARN: ${{ vars.ACM_CERT_ARN }}
-        run: scripts/ci/smoke-remote.sh "$NAMESPACE"
+        run: bash scripts/ci/smoke-remote.sh "$NAMESPACE"
