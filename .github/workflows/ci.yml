@@ -84,9 +84,9 @@ jobs:
           for f in services/*/index.js libs/nodekit/railshack-kit/index.js services/frontend/public/app.js; do node --check "$f"; done
           python3 -m py_compile libs/pykit/railkit.py services/*/app.py
       - name: Start all 50 services
-        run: scripts/ci/start-services.sh
+        run: bash scripts/ci/start-services.sh
       - name: End-to-end smoke test
-        run: scripts/smoke-test.sh http://localhost:9050
+        run: bash scripts/smoke-test.sh http://localhost:9050
       - name: Upload service logs on failure
         if: failure()
         uses: actions/upload-artifact@v4
