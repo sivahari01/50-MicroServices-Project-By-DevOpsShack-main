@@ -15,6 +15,14 @@ jobs:
     timeout-minutes: 60
     environment: cluster-admin
     steps:
+      - name: Check the one-time setup
+        env:
+          ROLE: ${{ secrets.AWS_CLUSTER_ADMIN_ROLE_ARN }}
+        run: |
+          if [[ ! "$ROLE" =~ ^arn:aws:iam::[0-9]{12}:role/.+$ ]]; then
+            echo "::error::The AWS_CLUSTER_ADMIN_ROLE_ARN secret is missing or is not a role ARN. Nothing was changed. Run cluster/github-cluster-admin-role.sh in AWS CloudShell, then add the values it prints as repository secrets."
+            exit 1
+          fi
       - uses: actions/checkout@v4
       - name: Install eksctl (pinned, checksum verified)
         run: |

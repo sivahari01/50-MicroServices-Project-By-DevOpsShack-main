@@ -43,10 +43,12 @@ cat > "$DIR/policy.json" <<JSON
     "Condition": { "ArnLike": { "iam:PolicyARN": [ "arn:aws:iam::aws:policy/AmazonEKS*", "arn:aws:iam::aws:policy/AmazonEC2ContainerRegistry*" ] } } },
   { "Sid": "PassToEks", "Effect": "Allow", "Action": "iam:PassRole", "Resource": "arn:aws:iam::$ACCOUNT:role/eksctl-$CLUSTER-*",
     "Condition": { "StringEquals": { "iam:PassedToService": "eks.amazonaws.com" } } },
+  { "Sid": "ReadOnlyChecks", "Effect": "Allow", "Action": [ "elasticloadbalancing:Describe*", "iam:GetOpenIDConnectProvider", "iam:ListOpenIDConnectProviders" ], "Resource": "*" },
   { "Sid": "ServiceRoles", "Effect": "Allow", "Action": [ "iam:CreateServiceLinkedRole", "iam:GetRole" ], "Resource": "arn:aws:iam::$ACCOUNT:role/aws-service-role/*" }
 ] }
 JSON
 if aws iam get-role --role-name "$ROLE" >/dev/null 2>&1; then aws iam update-assume-role-policy --role-name "$ROLE" --policy-document "file://$DIR/trust.json"
+  aws iam update-role --role-name "$ROLE" --max-session-duration 7200 >/dev/null
 else aws iam create-role --role-name "$ROLE" --assume-role-policy-document "file://$DIR/trust.json" --max-session-duration 7200 >/dev/null; fi
 aws iam put-role-policy --role-name "$ROLE" --policy-name cluster-lifecycle --policy-document "file://$DIR/policy.json"
 echo; echo "✅ Done. Add these two secrets in GitHub (Settings > Secrets and variables > Actions):"
