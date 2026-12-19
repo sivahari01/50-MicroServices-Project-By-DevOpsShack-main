@@ -187,7 +187,7 @@ During the Black Friday test, keep **Kubernetes & autoscaling** open: requests c
 
 ## 🔎 Logs and traces: Loki + Tempo
 
-CD installs [`helm/observability`](helm/observability) next to Grafana: **Loki** stores logs, **Tempo** stores traces, and **Grafana Alloy** collects the logs on every node. All 50 services send OpenTelemetry traces through the shared libraries in [`libs/`](libs), with no extra dependencies.
+CD installs [`helm/observability`](helm/observability) next to Grafana: **Loki** stores logs, **Tempo** stores traces, and **Grafana Alloy** collects the logs of every pod. All 50 services send OpenTelemetry traces through the shared libraries in [`libs/`](libs), with no extra dependencies.
 
 - **Start here:** Grafana → Dashboards → RailShack → **Logs & traces** (P50/P95/P99, slow or failed traces, errors).
 - **Log to trace:** open a log line and press **View trace**. **Trace to logs:** open a span and press the logs button.

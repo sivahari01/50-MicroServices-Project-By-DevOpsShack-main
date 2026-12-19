@@ -1,12 +1,9 @@
-// Each Alloy pod reads the logs of the pods on its own node through the Kubernetes API.
+// One Alloy pod reads all logs through the Kubernetes API, so it needs no room on every node
+// (EKS Auto Mode packs nodes tightly, and a DaemonSet pod may not fit on a full one).
 logging { level = "warn" }
 
 discovery.kubernetes "pods" {
   role = "pod"
-  selectors {
-    role  = "pod"
-    field = "spec.nodeName=" + sys.env("NODE_NAME")
-  }
   namespaces { names = [{{ range $i, $n := .Values.logNamespaces }}{{ if $i }}, {{ end }}{{ $n | quote }}{{ end }}] }
 }
 

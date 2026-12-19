@@ -119,3 +119,10 @@ jobs:
           APP_DOMAIN: ${{ vars.APP_DOMAIN }}
           ACM_CERT_ARN: ${{ vars.ACM_CERT_ARN }}
         run: bash scripts/ci/smoke-remote.sh "$NAMESPACE"
+
+      - name: What went wrong (pods and events)
+        if: failure()
+        run: |
+          kubectl get pods -A -o wide | awk 'NR == 1 { print; next } { split($3, r, "/"); if (r[1] != r[2]) print }' || true
+          kubectl get events -A --field-selector type=Warning --sort-by=.lastTimestamp | tail -40 || true
+          kubectl describe nodes | grep -A 8 "Allocated resources" || true

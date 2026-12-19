@@ -19,11 +19,13 @@ rules:
   - { apiGroups: [""], resources: [pods, pods/log], verbs: [get, list, watch] }
 ---
 apiVersion: apps/v1
-kind: DaemonSet
+kind: Deployment
 metadata:
   name: alloy
   labels: { app.kubernetes.io/name: alloy, app.kubernetes.io/instance: {{ .Release.Name }} }
 spec:
+  replicas: 1                  # two copies would store every log line twice
+  strategy: { type: Recreate }
   selector:
     matchLabels: { app.kubernetes.io/name: alloy, app.kubernetes.io/instance: {{ .Release.Name }} }
   template:
@@ -39,8 +41,6 @@ spec:
         - name: alloy
           image: {{ .Values.alloy.image }}
           args: [run, /etc/alloy/config.alloy, --storage.path=/data, --server.http.listen-addr=0.0.0.0:12345, --disable-reporting]
-          env:
-            - { name: NODE_NAME, valueFrom: { fieldRef: { fieldPath: spec.nodeName } } }
           ports: [{ name: http, containerPort: 12345 }]
           readinessProbe: { httpGet: { path: /-/ready, port: http }, periodSeconds: 5, failureThreshold: 12 }
           resources: {{- toYaml .Values.alloy.resources | nindent 12 }}
