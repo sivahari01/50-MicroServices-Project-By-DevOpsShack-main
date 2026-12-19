@@ -230,6 +230,17 @@ aws service-quotas request-service-quota-increase --region ap-south-1 --service-
 
 Until it is approved, set the repository variable `REPLICAS` = `1` (one pod per service, 52 pods).
 
+**Or do it all from the Actions tab.** Four separate workflows, run in this order:
+
+| Workflow | What it does |
+|---|---|
+| **1 - Create cluster** | Creates the EKS cluster and gives CD and your own AWS user access. Starts the charges |
+| **2 - CI** | Tests all 50 services and builds the images |
+| **3 - CD** | Installs Grafana, Prometheus, Loki and Tempo, then deploys the app |
+| **4 - Destroy cluster** | Deletes the app, **all its data**, the cluster and its network. You type the cluster name to confirm |
+
+Create and Destroy use their own AWS role. Set it up once in AWS CloudShell with `GITHUB_REPO=<owner>/<repo> bash cluster/github-cluster-admin-role.sh`, then add the two secrets it prints.
+
 **1. Create the cluster** (about 15 minutes):
 
 ```powershell

@@ -9,7 +9,7 @@
 #   3. helm       lints and renders the chart for every environment and validates it with kubeconform
 #   4. build      builds only the changed images (matrix, in parallel), scans them with Trivy, pushes to GHCR
 #   5. retag      gives unchanged images the same commit tag, so one tag = one complete release
-name: CI
+name: 2 - CI
 
 on:
   push:

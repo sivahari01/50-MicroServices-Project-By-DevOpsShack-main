@@ -8,11 +8,11 @@
 #
 # Repository variables: AWS_REGION, EKS_CLUSTER
 # Repository secret:    AWS_ROLE_ARN   (created by cluster/github-oidc-aws.sh)
-name: CD
+name: 3 - CD
 
 on:
   workflow_run:
-    workflows: [CI]
+    workflows: ["2 - CI"]
     types: [completed]
     branches: [main]
   workflow_dispatch:
