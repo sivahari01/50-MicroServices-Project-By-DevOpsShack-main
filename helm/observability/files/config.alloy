@@ -1,0 +1,60 @@
+// Each Alloy pod reads the logs of the pods on its own node through the Kubernetes API.
+logging { level = "warn" }
+
+discovery.kubernetes "pods" {
+  role = "pod"
+  selectors {
+    role  = "pod"
+    field = "spec.nodeName=" + sys.env("NODE_NAME")
+  }
+  namespaces { names = [{{ range $i, $n := .Values.logNamespaces }}{{ if $i }}, {{ end }}{{ $n | quote }}{{ end }}] }
+}
+
+discovery.relabel "pods" {
+  targets = discovery.kubernetes.pods.targets
+  rule {
+    source_labels = ["__meta_kubernetes_namespace"]
+    target_label  = "namespace"
+  }
+  rule {
+    source_labels = ["__meta_kubernetes_pod_label_app_kubernetes_io_name"]
+    target_label  = "app"
+  }
+  rule {
+    source_labels = ["__meta_kubernetes_pod_label_app_kubernetes_io_name"]
+    target_label  = "service_name"
+  }
+  rule {
+    source_labels = ["__meta_kubernetes_pod_name"]
+    target_label  = "pod"
+  }
+  rule {
+    source_labels = ["__meta_kubernetes_pod_container_name"]
+    target_label  = "container"
+  }
+}
+
+loki.source.kubernetes "pods" {
+  targets    = discovery.relabel.pods.output
+  forward_to = [loki.process.railshack.receiver]
+}
+
+loki.process "railshack" {
+  stage.json {
+    expressions = { level = "level", trace_id = "traceId", span_id = "spanId", path = "path", status = "status" }
+  }
+  // The UI asks every service for /info every few seconds. Keep failures, drop the successful noise.
+  stage.drop {
+    source              = "path,status"
+    separator           = ";"
+    expression          = "^/api/[a-z-]+/info;200$"
+    drop_counter_reason = "health_sweep"
+  }
+  stage.labels { values = { level = "" } }
+  stage.structured_metadata { values = { trace_id = "", span_id = "" } }
+  forward_to = [loki.write.loki.receiver]
+}
+
+loki.write "loki" {
+  endpoint { url = "http://loki:3100/loki/api/v1/push" }
+}

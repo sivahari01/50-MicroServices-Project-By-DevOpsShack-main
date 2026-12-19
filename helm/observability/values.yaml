@@ -1,0 +1,21 @@
+# RailShack · logs and traces for the 50 microservices
+# SPDX-License-Identifier: Apache-2.0
+# Installed by CD into the "monitoring" namespace, next to Prometheus and Grafana:
+#   helm upgrade --install observability helm/observability -n monitoring --wait
+#
+# A learning setup: one replica each, data on the pod's own disk. Logs and traces are lost when the
+# Loki or Tempo pod is replaced. For production, use object storage (S3) and more replicas.
+retention: 24h
+logNamespaces: [railshack, monitoring]     # collect logs from these namespaces only
+prometheusRemoteWriteUrl: http://monitoring-kube-prometheus-prometheus:9090/api/v1/write
+loki:
+  image: grafana/loki:3.7.11
+  diskLimit: 8Gi
+  resources: { requests: { cpu: 100m, memory: 256Mi }, limits: { memory: 1Gi } }
+tempo:
+  image: grafana/tempo:2.10.11
+  diskLimit: 8Gi
+  resources: { requests: { cpu: 100m, memory: 256Mi }, limits: { memory: 2Gi } }
+alloy:
+  image: grafana/alloy:v1.23.0
+  resources: { requests: { cpu: 50m, memory: 128Mi }, limits: { memory: 512Mi } }

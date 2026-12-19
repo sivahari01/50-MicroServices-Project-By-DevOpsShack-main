@@ -101,7 +101,7 @@ func main() {
 		if a := c.R.Header.Get("Authorization"); a != "" {
 			req.Header.Set("Authorization", a) // services decide for themselves who may do what
 		}
-		resp, err := client.Do(req)
+		resp, err := c.Do(client, target, req)
 		if err != nil {
 			c.Error(502, target+" unreachable: "+err.Error())
 			return

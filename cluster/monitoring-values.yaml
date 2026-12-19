@@ -21,6 +21,7 @@ prometheus:
     podMonitorSelectorNilUsesHelmValues: false
     ruleSelectorNilUsesHelmValues: false
     scrapeInterval: 15s
+    enableRemoteWriteReceiver: true   # Tempo writes its span metrics (P95, service map) here
     retention: 3d               # a teaching cluster: keep 3 days of metrics
     resources:
       requests: { cpu: 200m, memory: 512Mi }

@@ -33,3 +33,7 @@ prometheusRules:
   enabled: true
 grafanaIngress:
   enabled: true               # https://grafana.<our domain> on the same ALB (only when a domain is set)
+
+# Traces: CD installs Tempo (helm/observability) before the app.
+tracing:
+  enabled: true

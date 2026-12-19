@@ -82,11 +82,25 @@ jobs:
       - name: Syntax-check Node and Python services
         run: |
           for f in services/*/index.js libs/nodekit/railshack-kit/index.js services/frontend/public/app.js; do node --check "$f"; done
-          python3 -m py_compile libs/pykit/railkit.py services/*/app.py
+          python3 -m py_compile libs/pykit/*.py services/*/app.py
+      - name: Start Loki and Tempo
+        run: bash scripts/ci/observability.sh start
+
       - name: Start all 50 services
+        env: { OTEL_EXPORTER_OTLP_ENDPOINT: "http://localhost:4318" }
         run: bash scripts/ci/start-services.sh
+
+      - name: Start Alloy (log collector)
+        run: bash scripts/ci/observability.sh logs
       - name: End-to-end smoke test
         run: bash scripts/smoke-test.sh http://localhost:9050
+
+      - name: Logs and traces test
+        run: python3 scripts/ci/check-observability.py
+
+      - name: Loki, Tempo and Alloy logs on failure
+        if: failure()
+        run: for c in loki tempo alloy prometheus; do echo "== $c"; docker logs --tail 40 "$c" 2>&1 || true; done
       - name: Upload service logs on failure
         if: failure()
         uses: actions/upload-artifact@v4
@@ -103,7 +117,9 @@ jobs:
           sudo mv kubeconform /usr/local/bin/
       - name: Lint and validate every environment
         run: |
-          helm lint helm/railshack
+          helm lint helm/railshack helm/observability
+          helm template observability helm/observability -n monitoring > obs.yaml
+          kubeconform -strict -summary -kubernetes-version 1.36.0 obs.yaml
           DOMAIN="-f helm/railshack/values-eks.yaml --set access.host=railshack.example.com --set access.alb.certificateArns[0]=arn:aws:acm:ap-south-1:123456789012:certificate/example"
           for env in "" "-f helm/railshack/values-eks.yaml" "$DOMAIN" "-f helm/railshack/values-eks.yaml -f helm/railshack/values-blackfriday.yaml"; do
             echo "::group::helm template $env"

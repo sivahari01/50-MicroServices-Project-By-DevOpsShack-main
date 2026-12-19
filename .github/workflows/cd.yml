@@ -77,6 +77,11 @@ jobs:
           helm repo add prometheus-community https://prometheus-community.github.io/helm-charts --force-update
           helm upgrade --install monitoring prometheus-community/kube-prometheus-stack --version 93.4.0 \
             -n monitoring --create-namespace -f cluster/monitoring-values.yaml --wait --timeout 10m
+      - name: Loki + Tempo + Alloy (logs and traces)
+        run: |
+          kubectl create namespace "$NAMESPACE" --dry-run=client -o yaml | kubectl apply -f -
+          helm upgrade --install observability helm/observability -n monitoring --wait --timeout 10m
+
       - name: Image pull secret for private GHCR packages
         # One read-only token lets the cluster pull all 50 private images, so no package has to be made public.
         # Set the repository secret GHCR_PULL_TOKEN (classic PAT with only read:packages). Skipped when it is not set.
