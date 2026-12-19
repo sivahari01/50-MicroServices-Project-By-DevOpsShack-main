@@ -33,7 +33,7 @@ def check(ok, text):
         sys.exit(1)
 
 
-query = '{ resource.service.name="booking" && name="POST /api/booking/book" && span.http.response.status_code=200 }'
+query = '{ resource.service.name="booking" && name="POST /api/booking/book" && span.http.response.status_code=201 }'
 found = until("no booking trace in Tempo", lambda: get(TEMPO, "/api/search", q=query, limit=5).get("traces"))
 trace_id = found[0]["traceID"].zfill(32)
 

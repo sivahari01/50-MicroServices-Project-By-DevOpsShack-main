@@ -185,6 +185,18 @@ During the Black Friday test, keep **Kubernetes & autoscaling** open: requests c
 
 ---
 
+## 🔎 Logs and traces: Loki + Tempo
+
+CD installs [`helm/observability`](helm/observability) next to Grafana: **Loki** stores logs, **Tempo** stores traces, and **Grafana Alloy** collects the logs on every node. All 50 services send OpenTelemetry traces through the shared libraries in [`libs/`](libs), with no extra dependencies.
+
+- **Start here:** Grafana → Dashboards → RailShack → **Logs & traces** (P50/P95/P99, slow or failed traces, errors).
+- **Log to trace:** open a log line and press **View trace**. **Trace to logs:** open a span and press the logs button.
+- **One request:** the web app returns its trace ID in the `X-OTel-Trace-Id` response header.
+- **Useful queries:** `{namespace="railshack", level="error"}` (Loki), `{ resource.service.name="booking" && duration > 500ms }` (Tempo).
+- **Limits:** data is kept for 24 hours on the pod's own disk and is lost if the Loki or Tempo pod is replaced. PostgreSQL and Redis calls are not separate spans yet. Every request is traced; lower `tracing.sampleRatio` before a heavy load test.
+
+---
+
 ## 🧩 The 50 microservices
 
 | Domain | Services |
