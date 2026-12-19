@@ -149,7 +149,7 @@ jobs:
           load: ${{ github.event_name == 'pull_request' }}
           tags: |
             ${{ env.IMAGE }}:${{ needs.plan.outputs.tag }}
-            ${{ github.ref == 'refs/heads/main' && format('{0}:latest', env.IMAGE) || '' }}
+            ${{ (github.ref == 'refs/heads/main' || github.ref == 'refs/heads/master') && format('{0}:latest', env.IMAGE) || '' }}
           labels: |
             org.opencontainers.image.source=${{ github.server_url }}/${{ github.repository }}
             org.opencontainers.image.revision=${{ github.sha }}
