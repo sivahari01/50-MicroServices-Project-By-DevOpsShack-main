@@ -1,0 +1,57 @@
+{{- range $name, $ports := dict "loki" (list (dict "name" "http" "port" 3100)) "tempo" (list (dict "name" "http" "port" 3200) (dict "name" "otlp-http" "port" 4318) (dict "name" "otlp-grpc" "port" 4317)) }}
+{{- $v := index $.Values $name }}
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: {{ $name }}
+  labels: { app.kubernetes.io/name: {{ $name }}, app.kubernetes.io/instance: {{ $.Release.Name }} }
+spec:
+  selector: { app.kubernetes.io/name: {{ $name }}, app.kubernetes.io/instance: {{ $.Release.Name }} }
+  ports:
+    {{- range $ports }}
+    - { name: {{ .name }}, port: {{ .port }}, targetPort: {{ .name }} }
+    {{- end }}
+---
+apiVersion: apps/v1
+kind: StatefulSet
+metadata:
+  name: {{ $name }}
+  labels: { app.kubernetes.io/name: {{ $name }}, app.kubernetes.io/instance: {{ $.Release.Name }} }
+spec:
+  serviceName: {{ $name }}
+  replicas: 1
+  selector:
+    matchLabels: { app.kubernetes.io/name: {{ $name }}, app.kubernetes.io/instance: {{ $.Release.Name }} }
+  template:
+    metadata:
+      labels: { app.kubernetes.io/name: {{ $name }}, app.kubernetes.io/instance: {{ $.Release.Name }} }
+      annotations:
+        checksum/config: {{ tpl ($.Files.Get (printf "files/%s.yaml" $name)) $ | sha256sum }}
+    spec:
+      automountServiceAccountToken: false
+      enableServiceLinks: false
+      securityContext: { runAsNonRoot: true, runAsUser: 10001, runAsGroup: 10001, fsGroup: 10001, seccompProfile: { type: RuntimeDefault } }
+      containers:
+        - name: {{ $name }}
+          image: {{ $v.image }}
+          args: ["-config.file=/etc/{{ $name }}/{{ $name }}.yaml"]
+          ports:
+            {{- range $ports }}
+            - { name: {{ .name }}, containerPort: {{ .port }} }
+            {{- end }}
+          readinessProbe:
+            httpGet: { path: /ready, port: http }
+            periodSeconds: 5
+            failureThreshold: 24
+          resources: {{- toYaml $v.resources | nindent 12 }}
+          securityContext: { allowPrivilegeEscalation: false, readOnlyRootFilesystem: true, capabilities: { drop: ["ALL"] } }
+          volumeMounts:
+            - { name: config, mountPath: /etc/{{ $name }} }
+            - { name: data, mountPath: /data }
+            - { name: tmp, mountPath: /tmp }
+      volumes:
+        - { name: config, configMap: { name: {{ $name }}-config } }
+        - { name: data, emptyDir: { sizeLimit: {{ $v.diskLimit }} } }
+        - { name: tmp, emptyDir: {} }
+{{- end }}

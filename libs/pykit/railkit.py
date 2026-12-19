@@ -22,6 +22,8 @@ import urllib.request
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from urllib.parse import parse_qs, unquote, urlparse
 
+import railtrace
+
 
 BRAND = {"project": "RailShack by DevOps Shack", "website": "https://devopsshack.com",
          "youtube": "https://www.youtube.com/@devopsshack",
@@ -57,7 +59,7 @@ class CallError(Exception):
 class Ctx:
     def __init__(self, svc, handler, params, query, body):
         self.svc, self.h, self.params, self.query, self.body = svc, handler, params, query, body
-        self.trace, self.code = [], 200
+        self.trace, self.code, self.span = [], 200, None
 
     def json(self, code, obj):
         self.code = code
@@ -81,25 +83,31 @@ class Ctx:
 
     def call(self, svc, method, path, payload=None):
         data = json.dumps(payload).encode() if payload is not None else None
+        cs, status, failure = self.svc.tracer.client(self.span, svc, method, path), 0, ""
         req = urllib.request.Request(url(svc) + path, data=data, method=method, headers={
-            "Content-Type": "application/json", "X-Request-Id": self.h.headers.get("X-Request-Id", "")})
+            "Content-Type": "application/json", "X-Request-Id": self.h.headers.get("X-Request-Id", ""), **railtrace.header(cs)})
         try:
             with urllib.request.urlopen(req, timeout=self.svc.timeout) as r:
+                status = r.status
                 tr = r.headers.get("X-Trace")
                 self.trace += tr.split(",") if tr else [svc]
                 text = r.read().decode()
                 return json.loads(text) if text else None
         except urllib.error.HTTPError as e:
+            status = e.code
             self.trace.append(svc)
             raise CallError(f"{svc} returned {e.code}: {e.read().decode()[:200]}")
         except Exception as e:  # noqa: BLE001
+            failure = f"{svc} unreachable or timed out"
             raise CallError(f"{svc} unreachable: {e}")
+        finally:
+            self.svc.tracer.end(cs, status, failure)
 
     def fire(self, svc, method, path, payload=None):
         try:
             self.call(svc, method, path, payload)
         except CallError as e:
-            print(json.dumps({"service": self.svc.name, "warn": str(e)}), flush=True)
+            print(json.dumps({"service": self.svc.name, "level": "warn", "warn": str(e), **railtrace.ids(self.span)}), flush=True)
 
 
 class Service:
@@ -112,6 +120,7 @@ class Service:
         self.fail_rate = float(env("FAIL_RATE", "0"))
         self.timeout = int(env("CALL_TIMEOUT_MS", "3000")) / 1000
         self.lock = threading.Lock()
+        self.tracer = railtrace.Tracer(name, env("SERVICE_VERSION", "1.0.0"), pod())
         self.reqs, self.dur_sum, self.dur_count = {}, 0.0, 0
         self.get(f"/api/{name}/info")(lambda c: c.json(200, self.info()))
 
@@ -123,7 +132,7 @@ class Service:
         rx = re.compile("^" + re.sub(r"\{(\w+)\}", r"(?P<\1>[^/]+)", pattern) + "$")
 
         def deco(fn):
-            self.routes.append((method, rx, fn))
+            self.routes.append((method, rx, fn, pattern))
             return fn
         return deco
 
@@ -180,10 +189,11 @@ class Service:
                 except ValueError:
                     body = None
                 query = {k: v[0] for k, v in parse_qs(u.query).items()}
-                for m, rx, fn in svc.routes:
+                for m, rx, fn, pattern in svc.routes:
                     mt = rx.match(u.path)
                     if m == method and mt:
                         c = Ctx(svc, self, {k: unquote(v) for k, v in mt.groupdict().items()}, query, body)
+                        c.span = svc.tracer.server(self.headers, method, u.path, f"{method} {pattern}")
                         try:
                             if svc.latency:
                                 time.sleep(svc.latency / 1000)
@@ -199,6 +209,7 @@ class Service:
                 else:
                     c = Ctx(svc, self, {}, query, body)
                     c.error(404, "not found")
+                svc.tracer.end(c.span, c.code)
                 d = time.time() - start
                 with svc.lock:
                     k = f"{method}|{c.code}"
@@ -207,7 +218,8 @@ class Service:
                     svc.dur_count += 1
                 print(json.dumps({"ts": time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime()), "service": svc.name,
                                   "method": method, "path": u.path, "status": c.code, "ms": int(d * 1000),
-                                  "requestId": self.headers.get("X-Request-Id", "")}), flush=True)
+                                  "requestId": self.headers.get("X-Request-Id", ""), "level": railtrace.level(c.code),
+                                  **railtrace.ids(c.span)}), flush=True)
 
             def do_GET(self):
                 self._handle("GET")
@@ -225,4 +237,6 @@ class Service:
             srv.serve_forever()
         except KeyboardInterrupt:
             pass
+        if svc.tracer.url:
+            svc.tracer.flush()
         sys.exit(0)

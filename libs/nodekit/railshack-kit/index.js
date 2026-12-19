@@ -12,6 +12,7 @@ const fs = require('fs');
 const path = require('path');
 const os = require('os');
 const crypto = require('crypto');
+const tracing = require('./tracing');
 
 const BRAND = { project: 'RailShack by DevOps Shack', website: 'https://devopsshack.com',
   youtube: 'https://www.youtube.com/@devopsshack', source: 'https://github.com/jaiswaladi246/50-MicroServices-Project-By-DevOpsShack', license: 'Apache-2.0' };
@@ -46,6 +47,7 @@ function service(name) {
   const timeout = Number(env('CALL_TIMEOUT_MS', 3000));
   let staticDir = null;
   const proxies = [];
+  const tracer = tracing.tracer(name, env('SERVICE_VERSION', '1.0.0'), pod());
 
   const info = () => ({ service: name, version: env('SERVICE_VERSION', '1.0.0'), language: 'node', pod: pod(),
     uptimeSeconds: Math.round((Date.now() - started) / 1000), ...BRAND });
@@ -70,7 +72,7 @@ function service(name) {
     return null;
   }
 
-  function makeCtx(req, res, u, params, body) {
+  function makeCtx(req, res, u, params, body, span) {
     const c = {
       req, res, params, body, query: Object.fromEntries(u.searchParams), trace: [], code: 200, service: name,
       json(code, obj) {
@@ -88,10 +90,13 @@ function service(name) {
       async call(svc, method, p, payload) {
         const ctl = new AbortController();
         const t = setTimeout(() => ctl.abort(), timeout);
+        const cs = tracer.client(span, svc, method, p);
+        let status = 0;
         try {
           const r = await fetch(url(svc) + p, { method, signal: ctl.signal,
-            headers: { 'Content-Type': 'application/json', 'X-Request-Id': req.headers['x-request-id'] || '' },
+            headers: { 'Content-Type': 'application/json', 'X-Request-Id': req.headers['x-request-id'] || '', ...tracer.header(cs) },
             body: payload !== undefined ? JSON.stringify(payload) : undefined });
+          status = r.status;
           const tr = r.headers.get('x-trace');
           c.trace.push(...(tr ? tr.split(',') : [svc]));
           const text = await r.text();
@@ -101,7 +106,7 @@ function service(name) {
           if (e.name === 'AbortError') throw new Error(`${svc} timed out`);
           if (e.cause) throw new Error(`${svc} unreachable: ${e.cause.code || e.message}`);
           throw e;
-        } finally { clearTimeout(t); }
+        } finally { clearTimeout(t); tracer.end(cs, status, status ? '' : `${svc} unreachable or timed out`); }
       },
       // token() reads "Authorization: Bearer <token>"; whoami() asks auth who it belongs to (401 if nobody).
       token() {
@@ -115,7 +120,7 @@ function service(name) {
         catch (err) { const e = new Error(/401/.test(err.message) ? 'your session has expired, please sign in again' : err.message); e.status = /401/.test(err.message) ? 401 : 503; throw e; }
       },
       async fire(svc, method, p, payload) {
-        try { await c.call(svc, method, p, payload); } catch (e) { console.log(JSON.stringify({ service: name, warn: e.message })); }
+        try { await c.call(svc, method, p, payload); } catch (e) { console.log(JSON.stringify({ service: name, level: 'warn', warn: e.message, ...tracing.ids(span) })); }
       },
     };
     return c;
@@ -138,22 +143,34 @@ function service(name) {
   async function proxy(req, res, u, target) {
     const chunks = [];
     for await (const ch of req) chunks.push(ch);
+    const started = performance.now();
+    const requestId = req.headers['x-request-id'] || crypto.randomUUID();
+    const span = tracer.server(req, u.pathname, `${req.method} /${u.pathname.split('/').slice(1, 3).join('/')}`);
+    const cs = tracer.client(span, target, req.method, u.pathname);
+    let code = 502, reached = 0;
     try {
       const r = await fetch(url(target) + u.pathname + u.search, { method: req.method,
-        headers: { 'Content-Type': 'application/json', 'X-Request-Id': req.headers['x-request-id'] || crypto.randomUUID(),
+        headers: { 'Content-Type': 'application/json', 'X-Request-Id': requestId, ...tracer.header(cs),
           ...(req.headers.authorization ? { Authorization: req.headers.authorization } : {}) },
         body: ['GET', 'HEAD'].includes(req.method) ? undefined : Buffer.concat(chunks) });
+      reached = r.status;
       const body = Buffer.from(await r.arrayBuffer());
+      code = r.status;
       const headers = { 'Content-Type': r.headers.get('content-type') || 'application/json',
         'Access-Control-Expose-Headers': 'X-Trace, X-Pod' };
       if (r.headers.get('x-trace')) headers['X-Trace'] = `${name},${r.headers.get('x-trace')}`;
       if (r.headers.get('x-pod')) headers['X-Pod'] = r.headers.get('x-pod');
+      if (span) headers['X-OTel-Trace-Id'] = span.traceId; // paste it into Grafana > Explore > Tempo
       res.writeHead(r.status, headers);
       res.end(body);
     } catch (e) {
       res.writeHead(502, { 'Content-Type': 'application/json' });
       res.end(JSON.stringify({ error: `${target} unreachable`, service: name }));
     }
+    tracer.end(cs, reached, reached ? '' : `${target} unreachable`);
+    tracer.end(span, code);
+    console.log(JSON.stringify({ ts: new Date().toISOString(), service: name, method: req.method, path: u.pathname, status: code,
+      ms: Math.round(performance.now() - started), requestId, level: tracing.level(code), ...tracing.ids(span) }));
   }
 
   function serveStatic(res, pathname) {
@@ -184,7 +201,8 @@ function service(name) {
     const chunks = [];
     for await (const ch of req) chunks.push(ch);
     if (chunks.length) { try { body = JSON.parse(Buffer.concat(chunks).toString()); } catch { body = null; } }
-    const c = makeCtx(req, res, u, m.params, body);
+    const span = tracer.server(req, u.pathname, `${req.method} /${m.r.parts.join('/')}`);
+    const c = makeCtx(req, res, u, m.params, body, span);
     try {
       if (latency > 0) await new Promise((r) => setTimeout(r, latency));
       if (failRate > 0 && Math.random() < failRate) c.error(500, 'injected failure (FAIL_RATE)');
@@ -197,8 +215,9 @@ function service(name) {
     metrics.reqs[key] = (metrics.reqs[key] || 0) + 1;
     metrics.durSum += ms / 1000;
     metrics.durCount++;
+    tracer.end(span, c.code);
     console.log(JSON.stringify({ ts: new Date().toISOString(), service: name, method: req.method, path: u.pathname,
-      status: c.code, ms: Math.round(ms), requestId: req.headers['x-request-id'] || '' }));
+      status: c.code, ms: Math.round(ms), requestId: req.headers['x-request-id'] || '', level: tracing.level(c.code), ...tracing.ids(span) }));
   }
 
   const api = {
@@ -213,7 +232,7 @@ function service(name) {
       const port = Number(env('PORT', 8080));
       const srv = http.createServer(handler);
       srv.listen(port, () => console.log(JSON.stringify({ service: name, msg: 'listening', port, language: 'node', project: BRAND.project, youtube: BRAND.youtube })));
-      const stop = () => srv.close(() => process.exit(0));
+      const stop = () => srv.close(() => tracer.flush().finally(() => process.exit(0)));
       process.on('SIGTERM', stop);
       process.on('SIGINT', stop);
     },

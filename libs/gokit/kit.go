@@ -53,6 +53,7 @@ type Service struct {
 	durSum   float64
 	durCount int64
 	client   *http.Client
+	tracer   *tracer
 }
 
 type Ctx struct {
@@ -61,6 +62,7 @@ type Ctx struct {
 	S     *Service
 	trace []string
 	code  int
+	span  *span
 }
 
 func envInt(k string, d int) int {
@@ -82,6 +84,7 @@ func New(name string) *Service {
 	if f, err := strconv.ParseFloat(os.Getenv("FAIL_RATE"), 64); err == nil {
 		s.failRate = f
 	}
+	s.tracer = newTracer(s.Name, s.Version)
 	if pf := os.Getenv("PORTS_FILE"); pf != "" {
 		s.ports = loadPorts(pf)
 	}
@@ -150,7 +153,11 @@ func (s *Service) Handle(pattern string, fn func(*Ctx)) {
 		w.Header().Set("Access-Control-Expose-Headers", "X-Trace, X-Pod")
 		w.Header().Set("X-Pod", Pod())
 		w.Header().Set("X-Powered-By", PoweredBy)
-		c := &Ctx{W: w, R: r, S: s, code: 200}
+		name := pattern
+		if !strings.Contains(name, " ") {
+			name = r.Method + " " + name
+		}
+		c := &Ctx{W: w, R: r, S: s, code: 200, span: s.startServer(r, name)}
 		if s.latency > 0 {
 			time.Sleep(time.Duration(s.latency) * time.Millisecond)
 		}
@@ -165,9 +172,11 @@ func (s *Service) Handle(pattern string, fn func(*Ctx)) {
 		s.durSum += d
 		s.durCount++
 		s.mu.Unlock()
+		s.endSpan(c.span, c.code, "")
+		traceID, spanID := c.traceIDs()
 		b, _ := json.Marshal(map[string]any{"ts": time.Now().UTC().Format(time.RFC3339), "service": s.Name,
 			"method": r.Method, "path": r.URL.Path, "status": c.code, "ms": int(d * 1000),
-			"requestId": r.Header.Get("X-Request-Id")})
+			"requestId": r.Header.Get("X-Request-Id"), "level": logLevel(c.code), "traceId": traceID, "spanId": spanID})
 		log.Println(string(b))
 	})
 }
@@ -209,6 +218,7 @@ func (s *Service) Run() {
 	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
 	defer cancel()
 	srv.Shutdown(ctx)
+	s.tracer.close()
 }
 
 // ---- request helpers ----
@@ -268,7 +278,7 @@ func (c *Ctx) Call(svc, method, path string, body any, out any) error {
 	if id := c.R.Header.Get("X-Request-Id"); id != "" {
 		req.Header.Set("X-Request-Id", id)
 	}
-	resp, err := c.S.client.Do(req)
+	resp, err := c.Do(c.S.client, svc, req)
 	if err != nil {
 		return fmt.Errorf("%s unreachable: %w", svc, err)
 	}
@@ -291,7 +301,9 @@ func (c *Ctx) Call(svc, method, path string, body any, out any) error {
 // Fire calls a service but never fails the request (used for audit, analytics, notifications).
 func (c *Ctx) Fire(svc, method, path string, body any) {
 	if err := c.Call(svc, method, path, body, nil); err != nil {
-		log.Printf(`{"service":%q,"warn":%q}`, c.S.Name, err.Error())
+		traceID, spanID := c.traceIDs()
+		b, _ := json.Marshal(map[string]any{"service": c.S.Name, "level": "warn", "warn": err.Error(), "traceId": traceID, "spanId": spanID})
+		log.Println(string(b))
 	}
 }
 
@@ -315,7 +327,7 @@ func dedupe(in []string) []string {
 }
 
 // Sub returns a child context for concurrent downstream calls; merge it back with Merge.
-func (c *Ctx) Sub() *Ctx { return &Ctx{W: c.W, R: c.R, S: c.S, code: 200} }
+func (c *Ctx) Sub() *Ctx { return &Ctx{W: c.W, R: c.R, S: c.S, code: 200, span: c.span} }
 
 // Merge folds a child context's trace into this one.
 func (c *Ctx) Merge(subs ...*Ctx) {

@@ -185,6 +185,18 @@ During the Black Friday test, keep **Kubernetes & autoscaling** open: requests c
 
 ---
 
+## 🔎 Logs and traces: Loki + Tempo
+
+CD installs [`helm/observability`](helm/observability) next to Grafana: **Loki** stores logs, **Tempo** stores traces, and **Grafana Alloy** collects the logs of every pod. All 50 services send OpenTelemetry traces through the shared libraries in [`libs/`](libs), with no extra dependencies.
+
+- **Start here:** Grafana → Dashboards → RailShack → **Logs & traces** (P50/P95/P99, slow or failed traces, errors).
+- **Log to trace:** open a log line and press **View trace**. **Trace to logs:** open a span and press the logs button.
+- **One request:** the web app returns its trace ID in the `X-OTel-Trace-Id` response header.
+- **Useful queries:** `{namespace="railshack", level="error"}` (Loki), `{ resource.service.name="booking" && duration > 500ms }` (Tempo).
+- **Limits:** data is kept for 24 hours on the pod's own disk and is lost if the Loki or Tempo pod is replaced. PostgreSQL and Redis calls are not separate spans yet. Every request is traced; lower `tracing.sampleRatio` before a heavy load test.
+
+---
+
 ## 🧩 The 50 microservices
 
 | Domain | Services |
@@ -217,6 +229,17 @@ aws service-quotas request-service-quota-increase --region ap-south-1 --service-
 ```
 
 Until it is approved, set the repository variable `REPLICAS` = `1` (one pod per service, 52 pods).
+
+**Or do it all from the Actions tab.** Four separate workflows, run in this order:
+
+| Workflow | What it does |
+|---|---|
+| **1 - Create cluster** | Creates the EKS cluster and gives CD and your own AWS user access. Starts the charges |
+| **2 - CI** | Tests all 50 services and builds the images |
+| **3 - CD** | Installs Grafana, Prometheus, Loki and Tempo, then deploys the app |
+| **4 - Destroy cluster** | Deletes the app, **all its data**, the cluster and its network. You type the cluster name to confirm |
+
+Create and Destroy use their own AWS role. Set it up once in AWS CloudShell with `GITHUB_REPO=<owner>/<repo> bash cluster/github-cluster-admin-role.sh`, then add the two secrets it prints.
 
 **1. Create the cluster** (about 15 minutes):
 

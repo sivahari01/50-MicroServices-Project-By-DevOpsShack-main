@@ -118,6 +118,11 @@ grafanaDashboard:          # the four RailShack dashboards (helm/railshack/dashb
 prometheusRules:           # RailShack alert rules for Prometheus (service down, errors, latency, database, cache, pods)
   enabled: false
 
+tracing:                   # distributed traces, sent to Tempo (helm/observability)
+  enabled: false
+  endpoint: http://tempo.monitoring:4318
+  sampleRatio: 1            # 1 = trace every request; lower it (e.g. 0.05) for heavy load tests
+
 services:
   # ---- Users & Auth ----
   auth:

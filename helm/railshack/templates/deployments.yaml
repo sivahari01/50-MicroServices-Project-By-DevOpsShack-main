@@ -73,6 +73,10 @@ spec:
             - { name: APP_ENV, value: {{ $.Values.app.environment | quote }} }
             - { name: CLUSTER_NAME, value: {{ $.Values.app.clusterName | quote }} }
             - { name: PYTHONDONTWRITEBYTECODE, value: "1" }
+            {{- if $.Values.tracing.enabled }}
+            - { name: OTEL_EXPORTER_OTLP_ENDPOINT, value: {{ $.Values.tracing.endpoint | quote }} }
+            - { name: OTEL_TRACES_SAMPLER_ARG, value: {{ $.Values.tracing.sampleRatio | quote }} }
+            {{- end }}
             {{- if and $.Values.postgres.enabled (has $name (list "auth" "pnr" "booking-history")) }}
             - { name: PGPASSWORD, valueFrom: { secretKeyRef: { name: railshack-postgres, key: POSTGRES_PASSWORD } } }
             - { name: DATABASE_URL, value: "postgres://{{ $.Values.postgres.user }}:$(PGPASSWORD)@postgres:5432/{{ $.Values.postgres.database }}" }

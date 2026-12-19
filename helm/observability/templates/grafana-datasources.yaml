@@ -1,0 +1,36 @@
+# Grafana's sidecar (kube-prometheus-stack) loads every ConfigMap labelled grafana_datasource=1.
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: railshack-datasources
+  labels: { grafana_datasource: "1" }
+data:
+  railshack-datasources.yaml: |
+    apiVersion: 1
+    datasources:
+      - name: Loki
+        uid: loki
+        type: loki
+        access: proxy
+        url: http://loki.{{ .Release.Namespace }}:3100
+        jsonData:
+          derivedFields:                       # a "View trace" button on every log line with a trace
+            - name: trace_id
+              matcherRegex: '"traceId":"([0-9a-f]{32})"'
+              url: $${__value.raw}
+              datasourceUid: tempo
+              urlDisplayLabel: View trace
+      - name: Tempo
+        uid: tempo
+        type: tempo
+        access: proxy
+        url: http://tempo.{{ .Release.Namespace }}:3200
+        jsonData:
+          tracesToLogsV2:                      # a "Logs for this span" button on every span
+            datasourceUid: loki
+            spanStartTimeShift: -2m
+            spanEndTimeShift: 2m
+            customQuery: true
+            query: '{namespace="railshack"} |= "$${__trace.traceId}"'
+          serviceMap: { datasourceUid: prometheus }
+          nodeGraph: { enabled: true }

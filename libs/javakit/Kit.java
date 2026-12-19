@@ -9,11 +9,18 @@ import java.io.IOException;
 import java.io.OutputStream;
 import java.net.InetAddress;
 import java.net.InetSocketAddress;
+import java.net.URI;
 import java.net.URLDecoder;
+import java.net.http.HttpClient;
+import java.net.http.HttpRequest;
+import java.net.http.HttpResponse;
 import java.nio.charset.StandardCharsets;
 import java.security.MessageDigest;
+import java.security.SecureRandom;
+import java.time.Duration;
 import java.time.Instant;
 import java.util.*;
+import java.util.concurrent.ArrayBlockingQueue;
 import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.Executors;
 import java.util.concurrent.atomic.AtomicLong;
@@ -41,9 +48,11 @@ public class Kit {
     private final double failRate = Double.parseDouble(env("FAIL_RATE", "0"));
     private double durSum = 0;
     private long durCount = 0;
+    private final Tracer tracer;
 
     public Kit(String name) {
         this.name = name;
+        this.tracer = new Tracer(name);
         get("/api/" + name + "/info", c -> c.json(200, info()));
     }
 
@@ -127,7 +136,7 @@ public class Kit {
         Matcher m = Pattern.compile("\\{(\\w+)}").matcher(pattern);
         while (m.find()) names.add(m.group(1));
         Pattern rx = Pattern.compile("^" + pattern.replaceAll("\\{\\w+}", "([^/]+)") + "$");
-        routes.add(new Object[]{method, rx, names, fn});
+        routes.add(new Object[]{method, rx, names, fn, method + " " + pattern});
     }
 
     private void plain(HttpExchange ex, String text) throws IOException {
@@ -169,12 +178,14 @@ public class Kit {
         String raw = new String(ex.getRequestBody().readAllBytes(), StandardCharsets.UTF_8);
         if (!raw.isBlank()) { try { c.body = Json.parse(raw); } catch (Exception ignored) { } }
         boolean found = false;
+        Span span = null;
         for (Object[] r : routes) {
             Matcher m = ((Pattern) r[1]).matcher(path);
             if (r[0].equals(ex.getRequestMethod()) && m.matches()) {
                 List<String> names = (List<String>) r[2];
                 for (int i = 0; i < names.size(); i++) c.params.put(names.get(i), URLDecoder.decode(m.group(i + 1), StandardCharsets.UTF_8));
                 found = true;
+                span = tracer.server(ex, path, (String) r[4]);
                 try {
                     if (latency > 0) Thread.sleep(latency);
                     if (failRate > 0 && Math.random() < failRate) c.error(500, "injected failure (FAIL_RATE)");
@@ -186,12 +197,14 @@ public class Kit {
             }
         }
         if (!found) c.error(404, "not found");
+        tracer.end(span, c.code);
         double d = (System.nanoTime() - start) / 1e9;
         reqs.computeIfAbsent(ex.getRequestMethod() + "|" + c.code, k -> new AtomicLong()).incrementAndGet();
         synchronized (this) { durSum += d; durCount++; }
         String rid = Optional.ofNullable(ex.getRequestHeaders().getFirst("X-Request-Id")).orElse("");
-        System.out.println(String.format("{\"ts\":\"%s\",\"service\":\"%s\",\"method\":\"%s\",\"path\":\"%s\",\"status\":%d,\"ms\":%d,\"requestId\":\"%s\"}",
-                Instant.now(), name, ex.getRequestMethod(), path, c.code, (long) (d * 1000), rid));
+        System.out.println(String.format("{\"ts\":\"%s\",\"service\":\"%s\",\"method\":\"%s\",\"path\":\"%s\",\"status\":%d,\"ms\":%d,\"requestId\":%s,\"level\":\"%s\",\"traceId\":\"%s\",\"spanId\":\"%s\"}",
+                Instant.now(), name, ex.getRequestMethod(), path, c.code, (long) (d * 1000), Json.quote(rid),
+                c.code >= 500 ? "error" : c.code >= 400 ? "warn" : "info", span == null ? "" : span.traceId, span == null ? "" : span.spanId));
     }
 
     public void run() throws IOException {
@@ -199,9 +212,113 @@ public class Kit {
         HttpServer srv = HttpServer.create(new InetSocketAddress(port), 0);
         srv.createContext("/", ex -> { try { handle(ex); } finally { ex.close(); } });
         srv.setExecutor(Executors.newFixedThreadPool(32));
-        Runtime.getRuntime().addShutdownHook(new Thread(() -> srv.stop(2)));
+        Runtime.getRuntime().addShutdownHook(new Thread(() -> { srv.stop(2); tracer.flush(); }));
         srv.start();
         System.out.println(String.format("{\"service\":\"%s\",\"msg\":\"listening\",\"port\":%d,\"language\":\"java\",\"project\":\"%s\",\"youtube\":\"%s\"}", name, port, BRAND, YOUTUBE));
+    }
+
+    // ---------- distributed tracing ----------
+    /** One server span. The Java services call nobody, so they only continue their caller's trace. */
+    static final class Span {
+        String traceId, spanId, parent = "", name, method, path;
+        boolean sampled;
+        long startNs;
+    }
+
+    /**
+     * Reads the W3C "traceparent" header and sends spans to Tempo as OpenTelemetry (OTLP/HTTP JSON).
+     * Off unless OTEL_EXPORTER_OTLP_ENDPOINT is set. Exporting never blocks or fails a request: when
+     * the queue is full, spans are dropped. Query strings are never recorded.
+     */
+    static final class Tracer {
+        private static final Pattern PARENT = Pattern.compile("^00-([0-9a-f]{32})-([0-9a-f]{16})-([0-9a-f]{2})$");
+        private final String service, base = env("OTEL_EXPORTER_OTLP_ENDPOINT", "");
+        private final double ratio = Double.parseDouble(env("OTEL_TRACES_SAMPLER_ARG", "1"));
+        private final ArrayBlockingQueue<Object> queue = new ArrayBlockingQueue<>(2000);
+        private final SecureRandom rnd = new SecureRandom();
+        private HttpClient http;
+
+        Tracer(String service) {
+            this.service = service;
+            if (base.isEmpty()) return;
+            http = HttpClient.newBuilder().version(HttpClient.Version.HTTP_1_1).connectTimeout(Duration.ofSeconds(3)).build();
+            Thread t = new Thread(() -> {
+                while (true) {
+                    try { Thread.sleep(2000); } catch (InterruptedException e) { return; }
+                    flush();
+                }
+            }, "trace-export");
+            t.setDaemon(true);
+            t.start();
+        }
+
+        private String hex(int n) {
+            byte[] b = new byte[n];
+            rnd.nextBytes(b);
+            return HexFormat.of().formatHex(b);
+        }
+
+        private static long nowNs() {
+            Instant i = Instant.now();
+            return i.getEpochSecond() * 1_000_000_000L + i.getNano();
+        }
+
+        Span server(HttpExchange ex, String path, String spanName) {
+            if (base.isEmpty() || path.matches("^/api/[a-z-]+/info$")) return null; // skip the UI's health sweep
+            Span s = new Span();
+            s.spanId = hex(8);
+            s.name = spanName;
+            s.method = ex.getRequestMethod();
+            s.path = path;
+            s.startNs = nowNs();
+            Matcher m = PARENT.matcher(Optional.ofNullable(ex.getRequestHeaders().getFirst("traceparent")).orElse(""));
+            if (m.matches()) {
+                s.traceId = m.group(1);
+                s.parent = m.group(2);
+                s.sampled = (Integer.parseInt(m.group(3), 16) & 1) == 1;
+            } else {
+                s.traceId = hex(16);
+                s.sampled = Math.random() < ratio;
+            }
+            return s;
+        }
+
+        private static Map<String, Object> attr(String k, Object v) {
+            return Map.of("key", k, "value", v instanceof Integer ? Map.of("intValue", v.toString()) : Map.of("stringValue", v.toString()));
+        }
+
+        void end(Span s, int code) {
+            if (s == null || !s.sampled) return;
+            Map<String, Object> o = new LinkedHashMap<>();
+            o.put("traceId", s.traceId);
+            o.put("spanId", s.spanId);
+            if (!s.parent.isEmpty()) o.put("parentSpanId", s.parent);
+            o.put("name", s.name);
+            o.put("kind", 2);
+            o.put("startTimeUnixNano", Long.toString(s.startNs));
+            o.put("endTimeUnixNano", Long.toString(nowNs()));
+            o.put("attributes", List.of(attr("http.request.method", s.method), attr("url.path", s.path), attr("http.response.status_code", code)));
+            o.put("status", code >= 500 ? Map.of("code", 2, "message", "HTTP " + code) : Map.of());
+            queue.offer(o); // full: drop the span
+        }
+
+        synchronized void flush() {
+            if (base.isEmpty()) return;
+            while (true) {
+                List<Object> spans = new ArrayList<>();
+                queue.drainTo(spans, 200);
+                if (spans.isEmpty()) return;
+                Object body = Map.of("resourceSpans", List.of(Map.of(
+                    "resource", Map.of("attributes", List.of(attr("service.name", service), attr("service.version", env("SERVICE_VERSION", "1.0.0")),
+                        attr("k8s.pod.name", pod()), attr("telemetry.sdk.language", "java"))),
+                    "scopeSpans", List.of(Map.of("scope", Map.of("name", "railshack-kit"), "spans", spans)))));
+                try {
+                    http.send(HttpRequest.newBuilder(URI.create(base.replaceAll("/+$", "") + "/v1/traces")).timeout(Duration.ofSeconds(3))
+                        .header("Content-Type", "application/json").POST(HttpRequest.BodyPublishers.ofString(Json.write(body))).build(),
+                        HttpResponse.BodyHandlers.discarding());
+                } catch (Exception e) { return; } // tracing is best effort
+            }
+        }
     }
 
     // ---------- minimal JSON ----------

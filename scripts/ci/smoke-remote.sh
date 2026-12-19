@@ -54,4 +54,4 @@ else
 fi
 echo "🌐 RailShack is live at $URL   (load balancer: $ADDR)"
 echo "### 🚆 RailShack deployed → $URL" >> "${GITHUB_STEP_SUMMARY:-/dev/null}"
-"$(dirname "$0")/../smoke-test.sh" "$URL"
+bash "$(dirname "$0")/../smoke-test.sh" "$URL"

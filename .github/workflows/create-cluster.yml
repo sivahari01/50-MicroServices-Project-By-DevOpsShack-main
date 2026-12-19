@@ -1,0 +1,35 @@
+# RailShack · SPDX-License-Identifier: Apache-2.0
+# Creates the EKS cluster. Manual only: it costs money until "4 - Destroy cluster" runs.
+# One-time setup: cluster/github-cluster-admin-role.sh
+name: 1 - Create cluster
+on: workflow_dispatch
+permissions:
+  contents: read
+  id-token: write   # OIDC login to AWS, no stored access keys
+concurrency:
+  group: cd-eks     # never at the same time as a deployment or the other cluster workflow
+  cancel-in-progress: false
+jobs:
+  create:
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    environment: cluster-admin
+    steps:
+      - uses: actions/checkout@v4
+      - name: Install eksctl (pinned, checksum verified)
+        run: |
+          curl -fsSL --retry 3 -o /tmp/eksctl.tgz https://github.com/eksctl-io/eksctl/releases/download/v0.234.0/eksctl_Linux_amd64.tar.gz
+          echo "d79a3fb8f60031685b685718d4fcf7ca11cc55f1eb35e441c95a8f4c57c8dae2  /tmp/eksctl.tgz" | sha256sum -c
+          sudo tar xzf /tmp/eksctl.tgz -C /usr/local/bin eksctl
+      - uses: aws-actions/configure-aws-credentials@v4
+        with:
+          role-to-assume: ${{ secrets.AWS_CLUSTER_ADMIN_ROLE_ARN }}
+          aws-region: ${{ vars.AWS_REGION }}
+          role-duration-seconds: 7200
+      - name: Create the cluster and give access
+        env:
+          CLUSTER: ${{ vars.EKS_CLUSTER }}
+          REGION: ${{ vars.AWS_REGION }}
+          DEPLOYER_ROLE_ARN: ${{ secrets.AWS_ROLE_ARN }}
+          ADMIN_ARN: ${{ secrets.CLUSTER_ADMIN_ARN }}
+        run: bash cluster/create.sh
