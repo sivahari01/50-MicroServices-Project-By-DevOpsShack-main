@@ -1,0 +1,9 @@
+shop {{ .Values.version }} deployed to namespace {{ .Release.Namespace }} ({{ .Values.env }}), revision {{ .Release.Revision }}.
+
+Test it from the Codespace terminal:
+  curl -s -H "Host: {{ .Values.ingress.host }}" localhost:8081/version.txt
+  curl -s -H "Host: {{ .Values.ingress.host }}" localhost:8081/api/
+
+Watch it:
+  kubectl get deploy,pods,svc,ingress -n {{ .Release.Namespace }}
+  helm history {{ .Release.Name }} -n {{ .Release.Namespace }}

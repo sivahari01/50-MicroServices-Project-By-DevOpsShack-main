@@ -1,0 +1,42 @@
+# nginx with readiness (/ready) and liveness (/alive) files you can delete to simulate failures.
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: probe
+  labels:
+    app: probe
+spec:
+  replicas: 3
+  selector:
+    matchLabels:
+      app: probe
+  template:
+    metadata:
+      labels:
+        app: probe
+    spec:
+      containers:
+        - name: nginx
+          image: nginx:1.27
+          command: ["sh", "-c", "touch /usr/share/nginx/html/ready /usr/share/nginx/html/alive && exec nginx -g 'daemon off;'"]
+          ports:
+            - containerPort: 80
+          readinessProbe:
+            httpGet: { path: /ready, port: 80 }
+            periodSeconds: 2
+            failureThreshold: 2
+          livenessProbe:
+            httpGet: { path: /alive, port: 80 }
+            periodSeconds: 3
+            failureThreshold: 3
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: probe
+spec:
+  selector:
+    app: probe
+  ports:
+    - port: 80
+      targetPort: 80

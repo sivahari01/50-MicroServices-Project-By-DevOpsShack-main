@@ -1,0 +1,7 @@
+env: prod
+color: "#1f8a4c"
+web: { replicas: 3 }
+api: { replicas: 3 }
+autoscaling: { enabled: true, minReplicas: 3, maxReplicas: 8, targetCPU: 60 }
+pdb: { enabled: true, minAvailable: 2 }
+ingress: { host: shop.local }

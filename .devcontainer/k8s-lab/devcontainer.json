@@ -1,0 +1,37 @@
+{
+  // K8s hands-on lab — choose this configuration when creating the Codespace.
+  // It does not change the repository's default dev container.
+  "name": "K8s hands-on lab",
+  "image": "mcr.microsoft.com/devcontainers/base:ubuntu-24.04",
+  "features": {
+    "ghcr.io/devcontainers/features/docker-in-docker:2": {},
+    "ghcr.io/devcontainers/features/kubectl-helm-minikube:1": {
+      "version": "latest",
+      "helm": "latest",
+      "minikube": "none"
+    }
+  },
+  // 2-core / 8 GB is enough for a 3-node kind cluster and uses the least free quota.
+  "hostRequirements": { "cpus": 2, "memory": "8gb" },
+  "postCreateCommand": "bash k8s-lab/setup/install-tools.sh",
+  "postStartCommand": "bash k8s-lab/setup/cluster.sh up",
+  "forwardPorts": [8080, 8081],
+  "portsAttributes": {
+    "8080": { "label": "NodePort 30080 (labs 04, 13)", "onAutoForward": "notify" },
+    "8081": { "label": "Ingress 30081 (labs 09, 13)", "onAutoForward": "notify" }
+  },
+  "customizations": {
+    "vscode": {
+      "extensions": [
+        "ms-kubernetes-tools.vscode-kubernetes-tools",
+        "redhat.vscode-yaml"
+      ],
+      "settings": {
+        "terminal.integrated.defaultProfile.linux": "bash"
+      }
+    },
+    "codespaces": {
+      "openFiles": ["k8s-lab/README.md"]
+    }
+  }
+}

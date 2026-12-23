@@ -1,0 +1,5 @@
+env: dev
+color: "#2f6fde"
+web: { replicas: 1 }
+api: { replicas: 1 }
+ingress: { host: shop-dev.local }

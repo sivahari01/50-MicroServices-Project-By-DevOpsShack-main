@@ -1,0 +1,16 @@
+# Allocates ~250 MiB; with a 128Mi limit the kernel kills it (OOMKilled, exit 137).
+apiVersion: v1
+kind: Pod
+metadata:
+  name: mem-hog
+spec:
+  containers:
+    - name: hog
+      image: polinux/stress   # image used in the official Kubernetes docs
+      command: ["stress"]
+      args: ["--vm", "1", "--vm-bytes", "250M", "--vm-hang", "1"]
+      resources:
+        requests:
+          memory: 64Mi
+        limits:
+          memory: 128Mi

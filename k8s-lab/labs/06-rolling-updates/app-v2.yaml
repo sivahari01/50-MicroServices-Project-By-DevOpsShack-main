@@ -1,0 +1,44 @@
+# v2: new image tag and new version text. Only the pod template changes → a rollout starts.
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: shop
+  labels:
+    app: shop
+  annotations:
+    kubernetes.io/change-cause: "v2 — nginx 1.27"
+spec:
+  replicas: 4
+  revisionHistoryLimit: 5
+  strategy:
+    type: RollingUpdate
+    rollingUpdate:
+      maxSurge: 1
+      maxUnavailable: 0
+  selector:
+    matchLabels:
+      app: shop
+  template:
+    metadata:
+      labels:
+        app: shop
+    spec:
+      terminationGracePeriodSeconds: 30
+      containers:
+        - name: nginx
+          image: nginx:1.27
+          env:
+            - name: VERSION
+              value: v2
+          command: ["sh", "-c", "echo $VERSION > /usr/share/nginx/html/version.txt && exec nginx -g 'daemon off;'"]
+          ports:
+            - containerPort: 80
+          readinessProbe:
+            httpGet:
+              path: /version.txt
+              port: 80
+            periodSeconds: 2
+          lifecycle:
+            preStop:
+              exec:
+                command: ["sleep", "5"]

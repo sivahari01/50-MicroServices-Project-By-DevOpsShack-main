@@ -1,0 +1,30 @@
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: docs
+  labels:
+    app: docs
+spec:
+  replicas: 1
+  strategy:
+    type: Recreate        # ReadWriteOnce disk: stop the old pod before starting the new one
+  selector:
+    matchLabels:
+      app: docs
+  template:
+    metadata:
+      labels:
+        app: docs
+    spec:
+      containers:
+        - name: httpd
+          image: httpd:2.4
+          ports:
+            - containerPort: 80
+          volumeMounts:
+            - name: htdocs
+              mountPath: /usr/local/apache2/htdocs
+      volumes:
+        - name: htdocs
+          persistentVolumeClaim:
+            claimName: docs-data

@@ -1,0 +1,24 @@
+# Starts in 30 s, but liveness kills it after ~15 s → endless restarts (CrashLoopBackOff).
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: slow-bad
+spec:
+  replicas: 1
+  selector:
+    matchLabels:
+      app: slow-bad
+  template:
+    metadata:
+      labels:
+        app: slow-bad
+    spec:
+      containers:
+        - name: httpd
+          image: httpd:2.4
+          command: ["sh", "-c", "echo starting slowly...; sleep 30; exec httpd-foreground"]
+          livenessProbe:
+            httpGet: { path: /, port: 80 }
+            initialDelaySeconds: 5
+            periodSeconds: 5
+            failureThreshold: 2

@@ -1,0 +1,35 @@
+# Defaults. Environment files (values-dev.yaml, values-prod.yaml) override these.
+env: dev
+version: "1.0.0"
+color: "#2f6fde"
+
+web:
+  image: nginx
+  tag: "1.26"
+  replicas: 2
+  resources:
+    requests: { cpu: 50m, memory: 32Mi }
+    limits:   { cpu: 200m, memory: 64Mi }
+
+api:
+  image: httpd
+  tag: "2.4"
+  replicas: 2
+  resources:
+    requests: { cpu: 50m, memory: 32Mi }
+    limits:   { cpu: 200m, memory: 128Mi }
+
+autoscaling:
+  enabled: false
+  minReplicas: 2
+  maxReplicas: 6
+  targetCPU: 60
+
+ingress:
+  enabled: true
+  className: traefik
+  host: shop-dev.local
+
+pdb:
+  enabled: false
+  minAvailable: 1

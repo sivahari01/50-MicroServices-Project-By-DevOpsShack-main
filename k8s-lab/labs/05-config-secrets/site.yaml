@@ -1,0 +1,43 @@
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: site
+  labels:
+    app: site
+spec:
+  replicas: 2
+  selector:
+    matchLabels:
+      app: site
+  template:
+    metadata:
+      labels:
+        app: site
+    spec:
+      containers:
+        - name: nginx
+          image: nginx:1.27
+          ports:
+            - containerPort: 80
+          envFrom:
+            - configMapRef:
+                name: app-config          # every key becomes an env var
+          env:
+            - name: DB_USER
+              valueFrom:
+                secretKeyRef:
+                  name: db-cred
+                  key: DB_USER
+            - name: DB_PASSWORD
+              valueFrom:
+                secretKeyRef:
+                  name: db-cred
+                  key: DB_PASSWORD
+          volumeMounts:
+            - name: content
+              mountPath: /usr/share/nginx/html   # index.html comes from the ConfigMap
+              readOnly: true
+      volumes:
+        - name: content
+          configMap:
+            name: site-content

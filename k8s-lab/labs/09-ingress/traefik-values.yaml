@@ -1,0 +1,10 @@
+# Traefik as the cluster's ingress controller, reachable on NodePort 30081 (= port 8081 in the Codespace).
+service:
+  type: NodePort
+ports:
+  web:
+    nodePort: 30081
+ingressClass:
+  enabled: true
+  isDefaultClass: true
+  name: traefik
