@@ -1,0 +1,14 @@
+# 3-node practice cluster: 1 control plane + 2 workers (so you can see pods spread across nodes).
+# NodePorts 30080/30081 inside the cluster are published on the Codespace as 8080/8081.
+kind: Cluster
+apiVersion: kind.x-k8s.io/v1alpha4
+name: lab
+nodes:
+  - role: control-plane
+    extraPortMappings:
+      - containerPort: 30080   # Service type NodePort (labs 04, 13)
+        hostPort: 8080
+      - containerPort: 30081   # Ingress controller (labs 09, 13)
+        hostPort: 8081
+  - role: worker
+  - role: worker

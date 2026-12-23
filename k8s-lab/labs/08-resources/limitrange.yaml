@@ -1,0 +1,14 @@
+# Default requests/limits for containers in this namespace that don't set their own.
+apiVersion: v1
+kind: LimitRange
+metadata:
+  name: defaults
+spec:
+  limits:
+    - type: Container
+      defaultRequest:
+        cpu: 50m
+        memory: 32Mi
+      default:
+        cpu: 250m
+        memory: 128Mi

@@ -1,0 +1,13 @@
+# NodePort 30080 is published by kind as port 8080 on the Codespace (see setup/kind-cluster.yaml).
+apiVersion: v1
+kind: Service
+metadata:
+  name: web-nodeport
+spec:
+  type: NodePort
+  selector:
+    app: web
+  ports:
+    - port: 80
+      targetPort: 80
+      nodePort: 30080

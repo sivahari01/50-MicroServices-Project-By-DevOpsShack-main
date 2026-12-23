@@ -1,0 +1,6 @@
+apiVersion: v2
+name: shop
+description: Practice app for the K8s hands-on lab — nginx frontend that proxies /api to an httpd backend.
+type: application
+version: 0.1.0          # version of the chart
+appVersion: "1.0.0"     # default version of the app (overridden by .Values.version)

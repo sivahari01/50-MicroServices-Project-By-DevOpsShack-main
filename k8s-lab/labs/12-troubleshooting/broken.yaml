@@ -1,0 +1,110 @@
+# Six intentionally broken apps. Diagnose with kubectl before reading this file!
+apiVersion: v1
+kind: Namespace
+metadata:
+  name: drill
+---
+# 1 — image tag typo
+apiVersion: apps/v1
+kind: Deployment
+metadata: { name: app1, namespace: drill, labels: { app: app1 } }
+spec:
+  replicas: 2
+  selector: { matchLabels: { app: app1 } }
+  template:
+    metadata: { labels: { app: app1 } }
+    spec:
+      containers:
+        - name: nginx
+          image: nginx:1.27-alpne
+---
+# 2 — wrong start command → CrashLoopBackOff
+apiVersion: apps/v1
+kind: Deployment
+metadata: { name: app2, namespace: drill, labels: { app: app2 } }
+spec:
+  replicas: 1
+  selector: { matchLabels: { app: app2 } }
+  template:
+    metadata: { labels: { app: app2 } }
+    spec:
+      containers:
+        - name: httpd
+          image: httpd:2.4
+          command: ["httpd-foregrnd"]
+---
+# 3 — Service selector does not match the pods
+apiVersion: apps/v1
+kind: Deployment
+metadata: { name: app3, namespace: drill, labels: { app: app3 } }
+spec:
+  replicas: 2
+  selector: { matchLabels: { app: app3 } }
+  template:
+    metadata: { labels: { app: app3 } }
+    spec:
+      containers:
+        - name: nginx
+          image: nginx:1.27
+          ports: [ { containerPort: 80 } ]
+---
+apiVersion: v1
+kind: Service
+metadata: { name: app3, namespace: drill }
+spec:
+  selector: { app: app-3 }
+  ports: [ { port: 80, targetPort: 80 } ]
+---
+# 4 — Service targetPort wrong
+apiVersion: apps/v1
+kind: Deployment
+metadata: { name: app4, namespace: drill, labels: { app: app4 } }
+spec:
+  replicas: 2
+  selector: { matchLabels: { app: app4 } }
+  template:
+    metadata: { labels: { app: app4 } }
+    spec:
+      containers:
+        - name: httpd
+          image: httpd:2.4
+          ports: [ { containerPort: 80 } ]
+---
+apiVersion: v1
+kind: Service
+metadata: { name: app4, namespace: drill }
+spec:
+  selector: { app: app4 }
+  ports: [ { port: 80, targetPort: 8080 } ]
+---
+# 5 — references a ConfigMap that does not exist
+apiVersion: apps/v1
+kind: Deployment
+metadata: { name: app5, namespace: drill, labels: { app: app5 } }
+spec:
+  replicas: 1
+  selector: { matchLabels: { app: app5 } }
+  template:
+    metadata: { labels: { app: app5 } }
+    spec:
+      containers:
+        - name: nginx
+          image: nginx:1.27
+          envFrom:
+            - configMapRef: { name: app5-config }
+---
+# 6 — asks for more memory than any node has
+apiVersion: apps/v1
+kind: Deployment
+metadata: { name: app6, namespace: drill, labels: { app: app6 } }
+spec:
+  replicas: 1
+  selector: { matchLabels: { app: app6 } }
+  template:
+    metadata: { labels: { app: app6 } }
+    spec:
+      containers:
+        - name: nginx
+          image: nginx:1.27
+          resources:
+            requests: { cpu: 50m, memory: 64Gi }

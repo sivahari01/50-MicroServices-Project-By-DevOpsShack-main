@@ -1,0 +1,41 @@
+# Example CI/CD pipeline for the capstone chart (NOT active here).
+# To enable: copy to .github/workflows/k8s-lab-ci.yml. Runs on GitHub-hosted runners with a throw-away kind cluster.
+name: k8s-lab-ci
+on:
+  pull_request:
+    paths: ["k8s-lab/labs/13-capstone/**"]
+  workflow_dispatch: {}
+
+jobs:
+  deploy-and-test:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Lint and render the chart
+        run: |
+          helm lint k8s-lab/labs/13-capstone/chart/shop
+          helm template shop k8s-lab/labs/13-capstone/chart/shop -f k8s-lab/labs/13-capstone/values-prod.yaml > rendered.yaml
+
+      - name: Create a kind cluster
+        uses: helm/kind-action@v1
+        with:
+          cluster_name: ci
+
+      - name: Deploy (dev values, no ingress)
+        run: |
+          helm upgrade --install shop k8s-lab/labs/13-capstone/chart/shop -n shop --create-namespace \
+            -f k8s-lab/labs/13-capstone/values-dev.yaml --set ingress.enabled=false --wait --timeout 3m
+
+      - name: Smoke test
+        run: |
+          kubectl -n shop port-forward svc/shop-web 8090:80 &
+          sleep 5
+          curl -fsS localhost:8090/version.txt
+          curl -fsS localhost:8090/api/ | grep '"service":"api"'
+
+      - name: Show state on failure
+        if: failure()
+        run: |
+          kubectl get all -n shop
+          kubectl describe pods -n shop | tail -60
