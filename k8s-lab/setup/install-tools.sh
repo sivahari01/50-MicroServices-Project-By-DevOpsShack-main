@@ -5,9 +5,12 @@ set -euo pipefail
 
 ARCH=$(uname -m); case "$ARCH" in x86_64) ARCH=amd64 ;; aarch64|arm64) ARCH=arm64 ;; esac
 
-if ! command -v kind >/dev/null; then
-  echo ">> Installing kind"
-  curl -fsSLo /tmp/kind "https://kind.sigs.k8s.io/dl/latest/kind-linux-${ARCH}"
+# kind: latest *stable* release (dl/latest can serve a pre-release build)
+if ! command -v kind >/dev/null || kind version | grep -q alpha; then
+  KIND_TAG=$(curl -fsSL https://api.github.com/repos/kubernetes-sigs/kind/releases/latest | grep -m1 '"tag_name"' | cut -d'"' -f4 || true)
+  KIND_TAG=${KIND_TAG:-latest}
+  echo ">> Installing kind ${KIND_TAG}"
+  curl -fsSLo /tmp/kind "https://kind.sigs.k8s.io/dl/${KIND_TAG}/kind-linux-${ARCH}"
   sudo install -m 0755 /tmp/kind /usr/local/bin/kind
 fi
 
@@ -41,4 +44,7 @@ docker --version || true
 kubectl version --client || true
 helm version --short || true
 kind version || true
-echo ">> Done. The cluster is created by 'cluster up' (runs automatically when the Codespace starts)."
+echo ">> Tools ready. Creating the practice cluster…"
+bash "$LAB_DIR/setup/cluster.sh" up
+echo
+echo ">> All set. Open a NEW terminal (or run: source ~/.bashrc) to get the k / verify / cluster shortcuts."

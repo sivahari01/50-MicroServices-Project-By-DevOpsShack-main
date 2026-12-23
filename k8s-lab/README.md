@@ -23,7 +23,11 @@ kubectl get nodes
 
 You should see three nodes `Ready`: `lab-control-plane`, `lab-worker`, `lab-worker2`.
 
-> If you see `No cluster`, run `cluster up`. Open a **new terminal** once so the shortcuts below load.
+> **If `kubectl get nodes` says `connection to the server localhost:8080 was refused`** — there is no cluster yet. Usually the Codespace was created with the repo's *default* configuration instead of **K8s hands-on lab**. Fix it with one command (2–3 minutes), then open a new terminal:
+> ```bash
+> bash k8s-lab/setup/install-tools.sh     # installs kind/k9s + shortcuts, then creates the cluster
+> ```
+> After a Codespace restart, if nodes are missing: `cluster up`.
 
 **Shortcuts installed for you**
 
