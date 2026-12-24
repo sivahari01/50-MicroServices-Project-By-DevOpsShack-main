@@ -54,7 +54,10 @@ if cluster_exists; then
     sleep "$PAUSE"; done
 
   echo "▶ 3/4 cluster (about 10 minutes)"
-  eksctl delete cluster --name "$CLUSTER" --region "$REGION" --disable-nodegroup-eviction --wait
+  # The network stack often fails to delete on the first try (EKS still holds a security group or network
+  # interfaces). Carry on to step 4, which retries it and removes those leftovers, instead of stopping here.
+  eksctl delete cluster --name "$CLUSTER" --region "$REGION" --disable-nodegroup-eviction --wait \
+    || echo "::warning::eksctl could not delete everything. Cleaning up the leftovers in step 4."
 else
   echo "Cluster $CLUSTER does not exist. Checking for leftovers."
 fi
